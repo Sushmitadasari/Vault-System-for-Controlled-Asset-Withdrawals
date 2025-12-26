@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  # Local Ethereum blockchain node
+  blockchain:
+    image: trufflesuite/ganache-cli:latest
+    command: >
+      ganache-cli 
+      --host 0.0.0.0 
+      --port 8545 
+      --networkId 1337 
+      --chainId 1337 
+      --deterministic 
+      --mnemonic "test test test test test test test test test test test junk"
+      --accounts 10 
+      --defaultBalanceEther 1000
+      --gasLimit 0x1fffffffffffff
+      --gasPrice 20000000000
+      --verbose
+    ports:
+      - "8545:8545"
+    networks:
+      - vault_network
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8545"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Contract deployer service
+  deployer:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    depends_on:
+      blockchain:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=development
+    networks:
+      - vault_network
+    volumes:
+      - ./logs:/app/logs
+      - ./deployment-info.json:/app/deployment-info.json:rw
+    command: sh /entrypoint.sh
+
+  # Optional: Simple HTTP server to serve deployment info
+  info_server:
+    image: python:3.9-alpine
+    depends_on:
+      - deployer
+    ports:
+      - "3000:3000"
+    networks:
+      - vault_network
+    volumes:
+      - ./logs:/app/logs:ro
+    working_dir: /app
+    command: >
+      sh -c "
+        echo 'Starting simple HTTP server for deployment info...' &&
+        echo 'Deployment info will be available at http://localhost:3000/deployment-info.json' &&
+        python -m http.server 3000 --directory /app/logs
+      "
+
+networks:
+  vault_network:
+    driver: bridge
+
+volumes:
+  logs:
+    driver: local
